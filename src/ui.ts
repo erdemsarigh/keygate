@@ -106,6 +106,24 @@ export const UI_HTML = /* html */ `<!doctype html>
       <div class="empty" id="empty" hidden><span class="big">🗂️</span>Bu grupta secret yok.</div>
     </div>
   </section>
+
+  <section>
+    <div class="toolbar">
+      <h2 style="margin:0">🔒 Erişim kontrolü</h2>
+    </div>
+    <div class="card" style="margin-top:.9rem">
+      <label style="display:flex; align-items:center; gap:.6rem; cursor:pointer">
+        <input type="checkbox" id="ac-enabled" style="width:auto" />
+        <span><strong>IP izin listesi</strong> <span class="muted">— sadece listedeki IP'ler bağlanabilsin (loopback her zaman açık)</span></span>
+      </label>
+      <div id="ac-list" style="margin-top:.8rem"></div>
+      <div style="display:flex; gap:.5rem; margin-top:.8rem">
+        <input id="ac-ip" placeholder="192.168.1.0/24" style="flex:1" />
+        <button id="ac-add" class="primary">Ekle</button>
+      </div>
+      <p class="muted" style="font-size:.8rem; margin:.6rem 0 0">LAN'dan erişmek için <code>KEYGATE_UI_HOST=0.0.0.0</code> ile başlatın. Kilitlenirsen <code>~/.keygate/settings.json</code>'ı elle düzenleyin.</p>
+    </div>
+  </section>
 </div>
 
 <div class="toast" id="toast"></div>
@@ -196,6 +214,52 @@ $('add').addEventListener('submit', async (e) => {
 });
 
 load();
+
+// --- erişim kontrolü (IP izin listesi) ---
+let currentIps = [];
+function renderIps() {
+  const box = $('ac-list');
+  box.innerHTML = '';
+  if (!currentIps.length) {
+    box.innerHTML = '<span class="muted">Kural yok — etkinse tüm loopback dışı erişim reddedilir.</span>';
+    return;
+  }
+  for (const ip of currentIps) {
+    const div = document.createElement('div');
+    div.style.cssText = 'display:flex; justify-content:space-between; align-items:center; padding:.35rem 0; border-bottom:1px solid var(--border)';
+    div.innerHTML = '<code>' + esc(ip) + '</code><button class="danger">Kaldır</button>';
+    div.querySelector('button').addEventListener('click', async () => {
+      currentIps = currentIps.filter((x) => x !== ip);
+      renderIps();
+      await saveAccess();
+    });
+    box.appendChild(div);
+  }
+}
+async function saveAccess() {
+  const enabled = $('ac-enabled').checked;
+  try { await api('PUT', '/api/access', { enabled, ips: currentIps }); toast('Erişim kontrolü kaydedildi'); }
+  catch (e) { toast(e.message, true); }
+}
+async function loadAccess() {
+  try {
+    const a = await api('GET', '/api/access');
+    currentIps = a.ips || [];
+    $('ac-enabled').checked = !!a.enabled;
+    renderIps();
+  } catch { /* ignore */ }
+}
+$('ac-enabled').addEventListener('change', saveAccess);
+$('ac-add').addEventListener('click', async () => {
+  const v = $('ac-ip').value.trim();
+  if (!v) return;
+  if (currentIps.includes(v)) { toast('Bu IP zaten listede', true); return; }
+  currentIps.push(v);
+  $('ac-ip').value = '';
+  renderIps();
+  await saveAccess();
+});
+loadAccess();
 </script>
 </body>
 </html>`;

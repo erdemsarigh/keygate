@@ -18,6 +18,8 @@ export interface Config {
   uiHost: string;
   /** HTTP listen port for the web UI. */
   uiPort: number;
+  /** Path to the non-secret settings file (IP allowlist). */
+  settingsPath: string;
 }
 
 const int = (v: string | undefined, fallback: number, max: number): number => {
@@ -36,5 +38,6 @@ export function loadConfig(): Config {
     commandTimeoutMs: int(process.env['KEYGATE_COMMAND_TIMEOUT_MS'], 60_000, 5 * 60_000),
     uiHost: process.env['KEYGATE_UI_HOST'] ?? '127.0.0.1',
     uiPort: int(process.env['KEYGATE_UI_PORT'], 8790, 65535),
+    settingsPath: process.env['KEYGATE_SETTINGS_PATH'] ?? path.join(homedir(), '.keygate', 'settings.json'),
   };
 }

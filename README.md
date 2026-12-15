@@ -117,8 +117,9 @@ node dist/index.js serve        # → http://127.0.0.1:8790
 ```
 
 Arayüz koyu temalı, self-contained bir sayfadır (build yok). Secret ekleyip,
-listeyip, silebilirsiniz; **değerler asla gösterilmez**. Sadece `127.0.0.1`
-adresine bağlanır (yerel makine dışından erişilemez). Port: `KEYGATE_UI_PORT`.
+listeyip, silebilirsiniz; **değerler asla gösterilmez**. Ayrıca **IP izin
+listesini** açıp/kapatabilir ve düzenleyebilirsiniz (loopback her zaman açık).
+Port: `KEYGATE_UI_PORT`.
 
 ## Ortam değişkenleri
 
@@ -132,6 +133,7 @@ adresine bağlanır (yerel makine dışından erişilemez). Port: `KEYGATE_UI_PO
 | `KEYGATE_COMMAND_TIMEOUT_MS` | hayır | `60000` |
 | `KEYGATE_UI_PORT` | hayır | `8790` |
 | `KEYGATE_UI_HOST` | hayır | `127.0.0.1` |
+| `KEYGATE_SETTINGS_PATH` | hayır | `~/.keygate/settings.json` |
 
 ## Güvenlik modeli ve sınırlar
 

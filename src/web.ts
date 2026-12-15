@@ -1,11 +1,13 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { isAllowed, isValidRule } from './access.js';
 import type { Config } from './config.js';
+import type { SettingsStore } from './settings.js';
 import { UI_HTML } from './ui.js';
 import type { Vault } from './vault.js';
 
 /**
- * Local web server for vault management (`keygate serve`). Serves the self-contained
- * UI and a small JSON API. Bound to loopback by default; never returns secret values.
+ * Local web server for vault management (`keygate serve`). Serves the UI + a JSON
+ * API, enforces an optional IP allowlist, and never returns secret values.
  */
 
 function json(res: ServerResponse, status: number, body: unknown): void {
@@ -25,10 +27,19 @@ function readBody(req: IncomingMessage): Promise<string> {
   });
 }
 
-export function serveWeb(vault: Vault, config: Config): Promise<void> {
+export function serveWeb(vault: Vault, settings: SettingsStore, config: Config): Promise<void> {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
     const path = url.pathname;
+
+    // IP allowlist: loopback always passes; non-loopback gated when enabled.
+    const state = settings.load();
+    if (state.allowlist.enabled) {
+      const remote = req.socket.remoteAddress ?? '';
+      if (!isAllowed(remote, state.allowlist.ips)) {
+        return json(res, 403, { error: 'Erişim reddedildi (IP izin listesi)' });
+      }
+    }
 
     try {
       if (req.method === 'GET' && path === '/') {
@@ -39,6 +50,24 @@ export function serveWeb(vault: Vault, config: Config): Promise<void> {
 
       if (req.method === 'GET' && path === '/api/health') {
         json(res, 200, { ok: true });
+        return;
+      }
+
+      if (req.method === 'GET' && path === '/api/access') {
+        json(res, 200, state.allowlist);
+        return;
+      }
+
+      if (req.method === 'PUT' && path === '/api/access') {
+        const body = JSON.parse((await readBody(req)) || '{}') as Record<string, unknown>;
+        const enabled = body.enabled === true;
+        const ips = Array.isArray(body.ips)
+          ? (body.ips as unknown[]).filter((x): x is string => typeof x === 'string').map((x) => x.trim()).filter(Boolean)
+          : [];
+        for (const ip of ips) if (!isValidRule(ip)) return json(res, 400, { error: `Geçersiz IP/CIDR: ${ip}` });
+        const next = { allowlist: { enabled, ips } };
+        settings.save(next);
+        json(res, 200, next.allowlist);
         return;
       }
 

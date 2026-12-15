@@ -1,6 +1,7 @@
 import { Broker, type ApprovalRequest } from './broker.js';
 import { loadConfig, type Config } from './config.js';
 import { serveMcp } from './mcp.js';
+import { SettingsStore } from './settings.js';
 import { TelegramNotifier } from './telegram.js';
 import { Vault } from './vault.js';
 import { serveWeb } from './web.js';
@@ -53,6 +54,7 @@ export async function startUi(): Promise<void> {
   const config = loadConfig();
   const passphrase = requirePassphrase(config);
   const vault = Vault.open(config.vaultPath, passphrase);
-  await serveWeb(vault, config);
+  const settings = new SettingsStore(config.settingsPath);
+  await serveWeb(vault, settings, config);
   console.error(`[keygate] UI açık — tarayıcıda aç: http://${config.uiHost}:${config.uiPort}`);
 }
