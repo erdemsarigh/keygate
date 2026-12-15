@@ -121,6 +121,20 @@ listeyip, silebilirsiniz; **değerler asla gösterilmez**. Ayrıca **IP izin
 listesini** açıp/kapatabilir ve düzenleyebilirsiniz (loopback her zaman açık).
 Port: `KEYGATE_UI_PORT`.
 
+### UI girişi (ayrı kullanıcı adı + şifre)
+
+Master passphrase'ten **bağımsız** bir kullanıcı adı + şifre ile koruyabilirsiniz:
+
+```bash
+echo 'ui-sifresi' | node dist/index.js auth set --user admin   # şifreyi --stdin ile
+node dist/index.js auth status          # durumu gör
+node dist/index.js auth reset           # auth'u kaldır
+```
+
+Şifre yalnızca scrypt hash olarak saklanır (asla düz metin). `serve` artık tarayıcıda
+giriş ister; doğrulama sonrası `HttpOnly` session cookie verilir (24 saat). Auth
+yapılandırılmamışsa giriş istenmez.
+
 ## Ortam değişkenleri
 
 | Değişken | Zorunlu | Varsayılan |

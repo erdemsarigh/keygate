@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs';
+import { hashPassword } from './auth.js';
 import { loadConfig } from './config.js';
+import { SettingsStore } from './settings.js';
 import { Vault } from './vault.js';
 
 /** Vault management subcommands (init/add/list/remove). Keys are `group/name` paths. */
@@ -14,6 +16,9 @@ function usage(): void {
       '  keygate add <grup/ad> --env VAR   Secret ekler (değer --stdin veya --value ile)',
       '  keygate list [--group G]          Secretları listeler',
       '  keygate remove <grup/ad>          Secret siler',
+      '  keygate auth set --user U         UI login şifresi belirler (şifre --stdin/--value)',
+      '  keygate auth status              UI auth durumunu gösterir',
+      '  keygate auth reset               UI auth\'u temizler',
       '  keygate serve                     Web arayüzünü açar (vault yönetimi)',
       '  keygate mcp                       MCP sunucusu olarak çalışır',
       '',
@@ -89,6 +94,42 @@ export async function runCommands(args: string[]): Promise<void> {
       const vault = Vault.open(config.vaultPath, requirePassphrase());
       process.stdout.write(vault.remove(key) ? `Silindi: ${key}\n` : `Bulunamadı: ${key}\n`);
       return;
+    }
+
+    case 'auth': {
+      const [sub, ...flags] = rest;
+      const opts = parseFlags(flags);
+      const store = new SettingsStore(config.settingsPath);
+      const s = store.load();
+      if (sub === 'set') {
+        const username = opts['user'];
+        if (!username) {
+          process.stderr.write('Kullanıcı adı için --user gerekli\n');
+          process.exit(2);
+        }
+        const password = opts['value'] ?? (opts['stdin'] ? readFileSync(0, 'utf8').trim() : undefined);
+        if (password === undefined) {
+          process.stderr.write('Şifre için --stdin (önerilen) veya --value kullanın\n');
+          process.exit(2);
+        }
+        const { salt, hash } = hashPassword(password);
+        s.auth = { username, salt, hash };
+        store.save(s);
+        process.stdout.write(`UI auth ayarlandı: ${username}\n`);
+        return;
+      }
+      if (sub === 'reset') {
+        s.auth = {};
+        store.save(s);
+        process.stdout.write('UI auth sıfırlandı\n');
+        return;
+      }
+      if (sub === 'status') {
+        process.stdout.write(s.auth.username ? `UI auth aktif: ${s.auth.username}\n` : 'UI auth yapılandırılmamış\n');
+        return;
+      }
+      usage();
+      process.exit(2);
     }
 
     default:

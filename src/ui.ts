@@ -56,13 +56,30 @@ export const UI_HTML = /* html */ `<!doctype html>
   .toast.show { opacity: 1; transform: none; }
   .toast.err { background: var(--danger); color: #2a0505; }
   .desc { color: var(--muted); font-size: .85rem; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* login */
+  .login-overlay { position: fixed; inset: 0; background: rgba(6,10,18,.94); display: flex; align-items: center; justify-content: center; z-index: 50; padding: 1rem; }
+  .login-overlay[hidden] { display: none; }
+  .login-box { width: 320px; display: grid; gap: .8rem; }
+  .login-box h1 { margin: 0 0 .3rem; text-align: center; }
+  .login-box .err { color: var(--danger); font-size: .85rem; min-height: 1.1rem; text-align: center; }
 </style>
 </head>
 <body>
+<div class="login-overlay" id="login" hidden>
+  <form class="login-box card" id="login-form">
+    <h1>🔐 keygate</h1>
+    <input id="login-user" placeholder="Kullanıcı adı" autocomplete="username" />
+    <input id="login-pass" type="password" placeholder="Şifre" autocomplete="current-password" />
+    <div class="err" id="login-err"></div>
+    <button type="submit" class="primary">Giriş</button>
+  </form>
+</div>
+
 <div class="wrap">
   <header class="brand">
     <span class="logo">🔐</span>
     <div><h1>keygate</h1><div class="sub">human-in-the-loop secret broker</div></div>
+    <button id="btn-logout" class="danger" style="margin-left:auto" hidden>Çıkış</button>
   </header>
 
   <section>
@@ -134,6 +151,7 @@ const toast = (msg, err) => { const t = $('toast'); t.textContent = msg; t.class
 
 async function api(method, path, body) {
   const res = await fetch(path, { method, headers: body ? { 'content-type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined });
+  if (res.status === 401) { showLogin(); throw new Error('Oturum gerekli'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
@@ -193,7 +211,9 @@ $('f-group-filter').addEventListener('change', (e) => { currentGroup = e.target.
 
 $('add').addEventListener('submit', async (e) => {
   e.preventDefault();
-  const group = $('f-group').value.trim().replace(/^\/+|\/+$/g, '');
+  let group = $('f-group').value.trim();
+  while (group.startsWith('/')) group = group.slice(1);
+  while (group.endsWith('/')) group = group.slice(0, -1);
   const name = $('f-name').value.trim();
   const key = group ? (group + '/' + name) : name;
   const body = {
@@ -212,8 +232,6 @@ $('add').addEventListener('submit', async (e) => {
     load();
   } catch (err) { toast(err.message, true); }
 });
-
-load();
 
 // --- erişim kontrolü (IP izin listesi) ---
 let currentIps = [];
@@ -259,7 +277,55 @@ $('ac-add').addEventListener('click', async () => {
   renderIps();
   await saveAccess();
 });
-loadAccess();
+
+// --- kimlik doğrulama (UI login) ---
+function showLogin() {
+  $('login').hidden = false;
+  $('btn-logout').hidden = true;
+  $('login-user').focus();
+}
+function hideLogin(showLogout) {
+  $('login').hidden = true;
+  $('btn-logout').hidden = !showLogout;
+}
+async function checkAuth() {
+  const me = await api('GET', '/api/me');
+  const authed = !me.required || me.authenticated;
+  if (authed) hideLogin(me.required); else showLogin();
+  return authed;
+}
+$('login-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const err = $('login-err');
+  err.textContent = '';
+  try {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: $('login-user').value.trim(), password: $('login-pass').value }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) { err.textContent = data.error || 'Giriş başarısız'; return; }
+    $('login-pass').value = '';
+    err.textContent = '';
+    const authed = await checkAuth();
+    if (authed) { load(); loadAccess(); }
+  } catch (e2) {
+    err.textContent = 'Ağ hatası';
+  }
+});
+$('btn-logout').addEventListener('click', async () => {
+  await api('POST', '/api/logout');
+  location.reload();
+});
+
+async function init() {
+  let authed = false;
+  try { authed = await checkAuth(); } catch { authed = false; }
+  if (authed) { load(); loadAccess(); }
+}
+init();
+
 </script>
 </body>
 </html>`;
