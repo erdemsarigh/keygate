@@ -14,11 +14,13 @@ function usage(): void {
       '  keygate add <ad> --env VAR        Secret ekler (değer --stdin veya --value ile)',
       '  keygate list                      Secretları listeler',
       '  keygate remove <ad>               Secret siler',
+      '  keygate serve                     Web arayüzünü açar (vault yönetimi)',
       '  keygate mcp                       MCP sunucusu olarak çalışır',
       '',
       'Ortam değişkenleri:',
       '  KEYGATE_PASSPHRASE   Master parola (zorunlu)',
       '  KEYGATE_VAULT_PATH   Vault dosyası (varsayılan ~/.keygate/vault.json)',
+      '  KEYGATE_UI_PORT      Web arayüz portu (varsayılan 8790)',
       '',
     ].join('\n'),
   );

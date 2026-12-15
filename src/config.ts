@@ -14,6 +14,10 @@ export interface Config {
   approvalTimeoutMs: number;
   /** Hard cap on command execution time. */
   commandTimeoutMs: number;
+  /** HTTP listen host for the web UI (`keygate serve`). Loopback only. */
+  uiHost: string;
+  /** HTTP listen port for the web UI. */
+  uiPort: number;
 }
 
 const int = (v: string | undefined, fallback: number, max: number): number => {
@@ -30,5 +34,7 @@ export function loadConfig(): Config {
     telegramChatId: process.env['TELEGRAM_CHAT_ID'],
     approvalTimeoutMs: int(process.env['KEYGATE_APPROVAL_TIMEOUT_MS'], 5 * 60_000, 30 * 60_000),
     commandTimeoutMs: int(process.env['KEYGATE_COMMAND_TIMEOUT_MS'], 60_000, 5 * 60_000),
+    uiHost: process.env['KEYGATE_UI_HOST'] ?? '127.0.0.1',
+    uiPort: int(process.env['KEYGATE_UI_PORT'], 8790, 65535),
   };
 }

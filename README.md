@@ -92,6 +92,19 @@ kaydet — örnek `~/.claude.json` / `mcp.json`:
 Ajan `command` içinde env değişkenine erişir — ör. `neonctl projects list`
 (`NEON_API_KEY` env'de hazır olur) veya `curl -H "x-api-key: $ANTHROPIC_API_KEY" …`.
 
+## Web arayüzü
+
+Secret'ları CLI'sız, tarayıcıdan yönetmek için:
+
+```bash
+export KEYGATE_PASSPHRASE='güçlü-bir-master-parola'
+node dist/index.js serve        # → http://127.0.0.1:8790
+```
+
+Arayüz koyu temalı, self-contained bir sayfadır (build yok). Secret ekleyip,
+listeyip, silebilirsiniz; **değerler asla gösterilmez**. Sadece `127.0.0.1`
+adresine bağlanır (yerel makine dışından erişilemez). Port: `KEYGATE_UI_PORT`.
+
 ## Ortam değişkenleri
 
 | Değişken | Zorunlu | Varsayılan |
@@ -102,6 +115,8 @@ Ajan `command` içinde env değişkenine erişir — ör. `neonctl projects list
 | `KEYGATE_VAULT_PATH` | hayır | `~/.keygate/vault.json` |
 | `KEYGATE_APPROVAL_TIMEOUT_MS` | hayır | `300000` |
 | `KEYGATE_COMMAND_TIMEOUT_MS` | hayır | `60000` |
+| `KEYGATE_UI_PORT` | hayır | `8790` |
+| `KEYGATE_UI_HOST` | hayır | `127.0.0.1` |
 
 ## Güvenlik modeli ve sınırlar
 
