@@ -24,11 +24,36 @@ export class TelegramNotifier implements Notifier {
       await ctx.reply(`KeyGate onay botu hazır.\nChat ID: \`${ctx.chat.id}\``, { parse_mode: 'MarkdownV2' });
     });
 
-    this.bot.callbackQuery(/^(approve|deny):(.+)$/, async (ctx) => {
-      const [, action, id] = ctx.match!;
-      const approved = action === 'approve' ? this.broker.approve(id!) : this.broker.deny(id!);
-      if (approved) {
-        await ctx.answerCallbackQuery({ text: action === 'approve' ? '✅ Onaylandı' : '❌ Reddedildi' });
+    // Select a candidate environment (approves that key).
+    this.bot.callbackQuery(/^sel:(.+?):(\d+)$/, async (ctx) => {
+      const [, id, idxStr] = ctx.match!;
+      const idx = Number(idxStr);
+      const req = this.broker.get(id!);
+      if (!req) {
+        await ctx.answerCallbackQuery({ text: 'Bu istek artık geçerli değil', show_alert: true });
+        return;
+      }
+      const candidate = req.candidates[idx];
+      if (!candidate) {
+        await ctx.answerCallbackQuery({ text: 'Geçersiz seçim', show_alert: true });
+        return;
+      }
+      if (this.broker.approve(id!, candidate.key)) {
+        await ctx.answerCallbackQuery({ text: `✅ ${candidate.key} onaylandı` });
+        try {
+          await ctx.editMessageReplyMarkup({ reply_markup: undefined });
+        } catch {
+          /* message may already be edited/removed */
+        }
+      } else {
+        await ctx.answerCallbackQuery({ text: 'Bu istek artık geçerli değil', show_alert: true });
+      }
+    });
+
+    this.bot.callbackQuery(/^deny:(.+)$/, async (ctx) => {
+      const [, id] = ctx.match!;
+      if (this.broker.deny(id!)) {
+        await ctx.answerCallbackQuery({ text: '❌ Reddedildi' });
         try {
           await ctx.editMessageReplyMarkup({ reply_markup: undefined });
         } catch {
@@ -54,24 +79,39 @@ export class TelegramNotifier implements Notifier {
   }
 
   async notify(req: ApprovalRequest): Promise<void> {
-    const keyboard = new InlineKeyboard()
-      .text('✅ Onayla', `approve:${req.id}`)
-      .text('❌ Reddet', `deny:${req.id}`);
+    const keyboard = new InlineKeyboard();
+    if (req.candidates.length === 1) {
+      keyboard.text('✅ Onayla', `sel:${req.id}:0`);
+    } else {
+      req.candidates.forEach((c, i) => {
+        keyboard.text(c.group || c.name, `sel:${req.id}:${i}`).row();
+      });
+    }
+    keyboard.text('❌ Reddet', `deny:${req.id}`);
 
-    const text = [
+    const multi = req.candidates.length > 1;
+    const lines = [
       '🔐 <b>KeyGate — secret erişim talebi</b>',
       '',
-      `Anahtar: <b>${req.secretName}</b> (env: <code>${req.envVar}</code>)`,
+      `Anahtar: <b>${req.secretName}</b>`,
+      multi
+        ? `Ortamlar: <b>${req.candidates.map((c) => c.group || 'kök').join(', ')}</b>`
+        : `Env: <code>${req.candidates[0]!.envVar}</code>`,
       '',
       'Çalıştırılacak komut:',
       `<pre>${req.command}</pre>`,
-      req.reason ? `\nSebep: ${req.reason}` : '',
+    ];
+    if (req.reason) lines.push(`Sebep: ${req.reason}`);
+    lines.push(
       '',
-      '<i>Onaylarsanız komut, anahtar env\'e enjekte edilerek çalışır; anahtar ajana gösterilmez.</i>',
-    ]
-      .filter((l) => l !== '')
-      .join('\n');
+      multi
+        ? `<i>Hangi ortamın anahtarını kullanacağınızı seçin; seçilen anahtar env'e enjekte edilip komut çalışır (ajana gösterilmez).</i>`
+        : `<i>Onaylarsanız komut, anahtar env'e enjekte edilerek çalışır; anahtar ajana gösterilmez.</i>`,
+    );
 
-    await this.bot.api.sendMessage(this.opts.chatId, text, { parse_mode: 'HTML', reply_markup: keyboard });
+    await this.bot.api.sendMessage(this.opts.chatId, lines.join('\n'), {
+      parse_mode: 'HTML',
+      reply_markup: keyboard,
+    });
   }
 }

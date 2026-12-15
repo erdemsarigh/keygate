@@ -2,20 +2,35 @@ import { randomUUID } from 'node:crypto';
 
 /**
  * Holds in-flight approval requests. A request is created by `execute_with_secret`
- * and resolved later by the Telegram approve/deny callback (or by timeout).
+ * and resolved later by the Telegram approve/deny callback (or by timeout). A
+ * request carries one or more candidate secrets (same leaf name, different groups);
+ * the human picks which environment's key to release when there are several.
  */
+
+export interface SecretCandidate {
+  /** Full path, e.g. `dev/anthropic`. */
+  key: string;
+  /** Group part (`dev`) or '' for root. */
+  group: string;
+  /** Leaf name (`anthropic`). */
+  name: string;
+  envVar: string;
+}
 
 export interface ApprovalRequest {
   id: string;
+  /** The requested name: full key when unambiguous, else the shared leaf name. */
   secretName: string;
-  envVar: string;
+  candidates: SecretCandidate[];
+  /** The key the human selected (set on approval). */
+  selectedKey?: string;
   command: string;
   reason?: string;
   createdAt: number;
   status: 'pending' | 'approved' | 'denied' | 'timed_out';
 }
 
-export type ApprovalOutcome = { approved: true } | { approved: false; status: 'denied' | 'timed_out' };
+export type ApprovalOutcome = { approved: true; key: string } | { approved: false; status: 'denied' | 'timed_out' };
 
 interface PendingEntry {
   req: ApprovalRequest;
@@ -35,13 +50,14 @@ export class Broker {
     },
   ) {}
 
-  /** Opens an approval request and waits for a human decision. */
-  request(secretName: string, envVar: string, command: string, reason?: string): { id: string; outcome: Promise<ApprovalOutcome> } {
+  /** Opens an approval request for one or more candidate secrets and waits for a human decision. */
+  request(candidates: SecretCandidate[], command: string, reason?: string): { id: string; outcome: Promise<ApprovalOutcome> } {
     const id = randomUUID();
+    const secretName = candidates.length === 1 ? candidates[0]!.key : candidates[0]!.name;
     const req: ApprovalRequest = {
       id,
       secretName,
-      envVar,
+      candidates,
       command,
       reason,
       createdAt: Date.now(),
@@ -75,11 +91,14 @@ export class Broker {
     return [...this.history];
   }
 
-  approve(id: string): boolean {
+  /** Approves a request for a specific candidate key (must be one of the candidates). */
+  approve(id: string, key: string): boolean {
     const entry = this.pending.get(id);
     if (!entry || entry.req.status !== 'pending') return false;
+    if (!entry.req.candidates.some((c) => c.key === key)) return false;
     entry.req.status = 'approved';
-    this.finish(entry, { approved: true });
+    entry.req.selectedKey = key;
+    this.finish(entry, { approved: true, key });
     return true;
   }
 

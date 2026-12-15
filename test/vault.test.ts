@@ -81,6 +81,22 @@ describe('vault', () => {
     expect(vault.list().map((s) => s.key)).toEqual(['dev/b']);
   });
 
+  it('find() resolves a bare name to its groups, and a full path exactly', () => {
+    const vault = Vault.open(file, pass);
+    vault.add('dev/anthropic', 'a', {});
+    vault.add('prod/anthropic', 'b', {});
+    vault.add('neon', 'c', {});
+
+    const byName = vault.find('anthropic').map((s) => s.key).sort();
+    expect(byName).toEqual(['dev/anthropic', 'prod/anthropic']);
+
+    const exact = vault.find('prod/anthropic').map((s) => s.key);
+    expect(exact).toEqual(['prod/anthropic']);
+
+    expect(vault.find('unknown')).toEqual([]);
+    expect(vault.find('dev/unknown')).toEqual([]);
+  });
+
   it('rejects malformed paths', () => {
     const vault = Vault.open(file, pass);
     expect(() => vault.add('dev//x', 'v', {})).toThrow();

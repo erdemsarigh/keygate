@@ -101,9 +101,15 @@ Aynı `name` farklı grupta farklı değer taşır; değer **tam yola** AAD ile 
 | Araç | Açıklama |
 |---|---|
 | `list_secrets(group?)` | Secretları listeler (değerleri değil); her secret bir `grup/ad` yoludur, `group` ile filtreleyebilirsin |
-| `execute_with_secret` | Bir secret'ı (tam yol, ör. `dev/anthropic`) bir komutta env olarak kullanır; Telegram onayı bekler ve komut çıktısını döner |
+| `execute_with_secret` | Bir secret'ı (`name` = yaprak ad `anthropic` **veya** tam yol `dev/anthropic`) bir komutta env olarak kullanır; Telegram onayı bekler ve komut çıktısını döner. Aynı ad birden fazla ortamda varsa onay mesajında **hangi ortamın** anahtarını kullanacağını seçersin |
 
 `execute_with_secret` parametreleri: `name`, `command`, `reason?`, `cwd?`, `timeoutMs?`.
+
+`name` bir yaprak ad (`anthropic`) ise ve birden fazla grupta geçiyorsa
+(`dev/anthropic`, `prod/anthropic`, …), Telegram mesajı her ortam için bir buton
+gösterir; hangisine basarsan o gruptaki anahtar env'e enjekte edilip komut çalışır.
+Tek eşleşmede normal `Onayla / Reddet` gelir.
+
 Ajan `command` içinde env değişkenine erişir — ör. `neonctl projects list`
 (`NEON_API_KEY` env'de hazır olur) veya `curl -H "x-api-key: $ANTHROPIC_API_KEY" …`.
 

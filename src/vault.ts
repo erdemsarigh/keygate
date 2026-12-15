@@ -95,6 +95,21 @@ export class Vault {
     return key in this.data.secrets;
   }
 
+  /**
+   * Resolves a requested secret name to candidate keys. A name with `/` is an
+   * exact full-path match (0 or 1 result); a bare name matches every group whose
+   * leaf name equals it (e.g. `anthropic` → `dev/anthropic`, `prod/anthropic`).
+   */
+  find(name: string): SecretSummary[] {
+    if (name.includes('/')) {
+      const rec = this.data.secrets[name];
+      if (!rec) return [];
+      const { group, name: leaf } = splitKey(name);
+      return [{ key: name, group, name: leaf, envVar: rec.envVar, description: rec.description ?? null }];
+    }
+    return this.list().filter((s) => s.name === name);
+  }
+
   /** Metadata only — does not decrypt the value. */
   getMeta(key: string): { envVar: string; description: string | null } {
     const rec = this.data.secrets[key];

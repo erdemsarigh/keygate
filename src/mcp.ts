@@ -36,24 +36,26 @@ export async function serveMcp(vault: Vault, broker: Broker, notifier: Notifier,
     'execute_with_secret',
     {
       description:
-        'Bir secret kullanarak bir komut çalıştırır. `name` tam secret yoludur (ör. "dev/anthropic"); secret env\'e enjekte edilir ve değeri size asla gösterilmez. Bir insanın Telegram üzerinden onayı gerekir; onay gelene kadar bloklar.',
+        'Bir secret kullanarak bir komut çalıştırır. `name` bir yaprak ad (ör. "anthropic") veya tam yol (ör. "dev/anthropic") olabilir. Aynı ad birden fazla ortamda varsa bir insan Telegram üzerinden hangi ortamı kullanacağını seçer. Secret, ortam değişkeni olarak enjekte edilir ve değeri size asla gösterilmez. Onay gelene kadar bloklar.',
       inputSchema: {
-        name: z.string().min(1).describe('Tam secret yolu (ör. "dev/anthropic"); list_secrets ile görünür'),
-        command: z.string().min(1).describe('Çalıştırılacak kabuk komutu; secret env değişkeni olarak erişilebilir'),
+        name: z.string().min(1).describe('Secret adı veya tam yolu (ör. "anthropic" veya "dev/anthropic"); list_secrets ile görünür'),
+        command: z.string().min(1).describe('Çalıştırılacak kabuk komutu; secret ortam değişkeni olarak erişilebilir'),
         reason: z.string().optional().describe('Neden gerekli olduğu (onay mesajında görünür)'),
         cwd: z.string().optional().describe('Çalışma dizini'),
         timeoutMs: z.number().int().positive().optional().describe('Komut zaman aşımı (ms), üst sınır ile kırpılır'),
       },
     },
     async (args) => {
-      const name = args.name;
-      if (!vault.has(name)) {
-        return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: `Bilinmeyen secret: ${name}` }) }], isError: true };
+      const candidates = vault.find(args.name);
+      if (!candidates.length) {
+        return { content: [{ type: 'text' as const, text: JSON.stringify({ ok: false, error: `Bilinmeyen secret: ${args.name}` }) }], isError: true };
       }
 
-      const { envVar } = vault.getMeta(name); // metadata only — the value is still encrypted
-
-      const { outcome } = broker.request(name, envVar, args.command, args.reason);
+      const { outcome } = broker.request(
+        candidates.map((c) => ({ key: c.key, group: c.group, name: c.name, envVar: c.envVar })),
+        args.command,
+        args.reason,
+      );
       const decision = await outcome;
 
       if (!decision.approved) {
@@ -67,7 +69,7 @@ export async function serveMcp(vault: Vault, broker: Broker, notifier: Notifier,
         };
       }
 
-      const { value } = vault.get(name); // decrypt only now that the human approved
+      const { envVar, value } = vault.get(decision.key); // decrypt only the human-selected key
       const timeoutMs = Math.min(args.timeoutMs ?? config.commandTimeoutMs, config.commandTimeoutMs);
 
       try {
@@ -82,7 +84,7 @@ export async function serveMcp(vault: Vault, broker: Broker, notifier: Notifier,
           content: [
             {
               type: 'text' as const,
-              text: JSON.stringify({ ok: true, approved: true, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr, timedOut: result.timedOut }),
+              text: JSON.stringify({ ok: true, approved: true, key: decision.key, exitCode: result.exitCode, stdout: result.stdout, stderr: result.stderr, timedOut: result.timedOut }),
             },
           ],
         };
