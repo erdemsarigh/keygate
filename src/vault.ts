@@ -3,8 +3,10 @@ import path from 'node:path';
 import { decrypt, deriveKey, encrypt, KDF_DEFAULTS, newSalt, type KdfParams } from './crypto.js';
 
 /**
- * The encrypted vault: a single JSON file. `key` is the derived master key held in
- * memory only; nothing here ever writes a plaintext secret to disk.
+ * The encrypted vault: a single JSON file. Secrets are namespaced by a hierarchical
+ * group path, so `dev/anthropic` and `prod/anthropic` are distinct secrets — the
+ * group name plays the role of an environment. `key` is the derived master key, held
+ * in memory only; nothing here ever writes a plaintext secret to disk.
  */
 
 interface SecretRecord {
@@ -18,13 +20,27 @@ interface SecretRecord {
 interface VaultFile {
   version: 1;
   kdf: KdfParams;
+  /** Flat map: full key (`group/name`, group may be empty) -> record. */
   secrets: Record<string, SecretRecord>;
 }
 
 export interface SecretSummary {
+  /** Full path, e.g. `dev/anthropic`. */
+  key: string;
+  /** Group part (`dev`) or '' for root. */
+  group: string;
+  /** Leaf name (`anthropic`). */
   name: string;
   envVar: string;
   description: string | null;
+}
+
+/** Each path segment is a valid identifier; `/` separates groups. */
+const KEY_RE = /^[a-z0-9][a-z0-9._-]*(?:\/[a-z0-9][a-z0-9._-]*)*$/i;
+
+function splitKey(key: string): { group: string; name: string } {
+  const i = key.lastIndexOf('/');
+  return i === -1 ? { group: '', name: key } : { group: key.slice(0, i), name: key.slice(i + 1) };
 }
 
 export class Vault {
@@ -56,38 +72,51 @@ export class Vault {
     writeFileSync(this.filePath, JSON.stringify(this.data, null, 2), { mode: 0o600 });
   }
 
-  list(): SecretSummary[] {
-    return Object.entries(this.data.secrets).map(([name, s]) => ({
-      name,
-      envVar: s.envVar,
-      description: s.description ?? null,
-    }));
+  /** Lists secrets, optionally filtered to a group prefix. Never exposes values. */
+  list(groupPrefix?: string): SecretSummary[] {
+    const entries = Object.entries(this.data.secrets).map(([key, s]) => {
+      const { group, name } = splitKey(key);
+      return { key, group, name, envVar: s.envVar, description: s.description ?? null };
+    });
+    const filtered = groupPrefix
+      ? entries.filter((e) => e.group === groupPrefix || e.group.startsWith(`${groupPrefix}/`))
+      : entries;
+    return filtered.sort((a, b) => a.key.localeCompare(b.key));
   }
 
-  has(name: string): boolean {
-    return name in this.data.secrets;
+  /** Distinct group paths (for a UI picker/tree), sorted. */
+  groups(): string[] {
+    const set = new Set<string>();
+    for (const key of Object.keys(this.data.secrets)) set.add(splitKey(key).group);
+    return [...set].sort();
   }
 
-  /** Returns metadata (name/description) without decrypting the value. */
-  getMeta(name: string): { envVar: string; description: string | null } {
-    const rec = this.data.secrets[name];
-    if (!rec) throw new Error(`Bilinmeyen secret: ${name}`);
+  has(key: string): boolean {
+    return key in this.data.secrets;
+  }
+
+  /** Metadata only — does not decrypt the value. */
+  getMeta(key: string): { envVar: string; description: string | null } {
+    const rec = this.data.secrets[key];
+    if (!rec) throw new Error(`Bilinmeyen secret: ${key}`);
     return { envVar: rec.envVar, description: rec.description ?? null };
   }
 
   /** Decrypts one secret. Callers must discard the result immediately after use. */
-  get(name: string): { envVar: string; value: string } {
-    const rec = this.data.secrets[name];
-    if (!rec) throw new Error(`Bilinmeyen secret: ${name}`);
-    const value = decrypt(this.key, { iv: rec.iv, tag: rec.tag, ciphertext: rec.ciphertext }, name);
+  get(key: string): { envVar: string; value: string } {
+    const rec = this.data.secrets[key];
+    if (!rec) throw new Error(`Bilinmeyen secret: ${key}`);
+    const value = decrypt(this.key, { iv: rec.iv, tag: rec.tag, ciphertext: rec.ciphertext }, key);
     return { envVar: rec.envVar, value };
   }
 
-  add(name: string, value: string, opts: { envVar: string; description?: string }): void {
-    if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) throw new Error(`Geçersiz secret adı: ${name}`);
+  /** Adds/replaces a secret at `key` (`group/name`), AAD-bound to the full path. */
+  add(key: string, value: string, opts: { envVar?: string; description?: string }): void {
+    if (!KEY_RE.test(key)) throw new Error(`Geçersiz secret yolu: ${key}`);
     if (!value) throw new Error('Değer boş olamaz');
-    const blob = encrypt(this.key, value, name);
-    this.data.secrets[name] = {
+    const { name } = splitKey(key);
+    const blob = encrypt(this.key, value, key);
+    this.data.secrets[key] = {
       envVar: opts.envVar || name.toUpperCase(),
       description: opts.description,
       ...blob,
@@ -95,9 +124,9 @@ export class Vault {
     this.persist();
   }
 
-  remove(name: string): boolean {
-    if (!(name in this.data.secrets)) return false;
-    delete this.data.secrets[name];
+  remove(key: string): boolean {
+    if (!(key in this.data.secrets)) return false;
+    delete this.data.secrets[key];
     this.persist();
     return true;
   }

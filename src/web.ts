@@ -43,28 +43,28 @@ export function serveWeb(vault: Vault, config: Config): Promise<void> {
       }
 
       if (req.method === 'GET' && path === '/api/secrets') {
-        json(res, 200, { secrets: vault.list() });
+        const group = url.searchParams.get('group') ?? undefined;
+        json(res, 200, { secrets: vault.list(group), groups: vault.groups() });
         return;
       }
 
       if (req.method === 'POST' && path === '/api/secrets') {
         const body = JSON.parse((await readBody(req)) || '{}') as Record<string, unknown>;
-        const name = typeof body.name === 'string' ? body.name.trim() : '';
+        const key = typeof body.key === 'string' ? body.key.trim() : '';
         const envVar = typeof body.envVar === 'string' ? body.envVar.trim() : '';
         const value = typeof body.value === 'string' ? body.value : '';
         const description = typeof body.description === 'string' && body.description.trim() ? body.description.trim() : undefined;
 
-        if (!name || !value) return json(res, 400, { error: 'Ad ve değer zorunlu' });
-        if (!/^[a-z0-9][a-z0-9._-]*$/i.test(name)) return json(res, 400, { error: 'Geçersiz ad' });
+        if (!key || !value) return json(res, 400, { error: 'Yol ve değer zorunlu' });
 
-        vault.add(name, value, { envVar: envVar || name.toUpperCase(), description });
-        json(res, 201, { ok: true, name, envVar: envVar || name.toUpperCase() });
+        vault.add(key, value, { envVar: envVar || undefined, description });
+        json(res, 201, { ok: true, key, envVar: envVar || key.slice(key.lastIndexOf('/') + 1).toUpperCase() });
         return;
       }
 
-      if (req.method === 'DELETE' && path.startsWith('/api/secrets/')) {
-        const name = decodeURIComponent(path.slice('/api/secrets/'.length));
-        const removed = vault.remove(name);
+      if (req.method === 'DELETE' && path === '/api/secrets') {
+        const key = url.searchParams.get('key') ?? '';
+        const removed = key ? vault.remove(decodeURIComponent(key)) : false;
         if (!removed) return json(res, 404, { error: 'Bulunamadı' });
         json(res, 200, { ok: true });
         return;

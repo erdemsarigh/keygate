@@ -81,12 +81,27 @@ kaydet — örnek `~/.claude.json` / `mcp.json`:
 }
 ```
 
+## Gruplar (environment)
+
+Secret'lar `grup/ad` yoluyla ad alanlanır — grup adı **environment** görevi görür:
+
+```bash
+echo 'dev-key'  | node dist/index.js add dev/anthropic --env ANTHROPIC_API_KEY --stdin
+echo 'prod-key' | node dist/index.js add prod/anthropic --env ANTHROPIC_API_KEY --stdin
+node dist/index.js list              # tüm yollar: dev/anthropic, prod/anthropic
+node dist/index.js list --group dev  # sadece dev
+```
+
+Gruplar hiyerarşiktir: `aws/us-east-1/access_key` gibi iç içe yollar da olur.
+Aynı `name` farklı grupta farklı değer taşır; değer **tam yola** AAD ile bağlıdır
+(yani `dev/anthropic` şifresi `prod/anthropic` olarak açılamaz).
+
 ## MCP araçları
 
 | Araç | Açıklama |
 |---|---|
-| `list_secrets` | Secret adlarını (değerleri değil) listeler |
-| `execute_with_secret` | Bir secret'ı bir komutta env olarak kullanır; Telegram onayı bekler ve komut çıktısını döner |
+| `list_secrets(group?)` | Secretları listeler (değerleri değil); her secret bir `grup/ad` yoludur, `group` ile filtreleyebilirsin |
+| `execute_with_secret` | Bir secret'ı (tam yol, ör. `dev/anthropic`) bir komutta env olarak kullanır; Telegram onayı bekler ve komut çıktısını döner |
 
 `execute_with_secret` parametreleri: `name`, `command`, `reason?`, `cwd?`, `timeoutMs?`.
 Ajan `command` içinde env değişkenine erişir — ör. `neonctl projects list`

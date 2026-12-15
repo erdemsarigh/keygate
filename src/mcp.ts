@@ -21,10 +21,13 @@ export async function serveMcp(vault: Vault, broker: Broker, notifier: Notifier,
   server.registerTool(
     'list_secrets',
     {
-      description: 'Kullanılabilen secret adlarını (değerleri değil) listeler.',
+      description: 'Kullanılabilen secretları (değerleri değil) listeler. Her secret bir `grup/ad` yoludur; `group` vererek bir gruptakileri filtreleyebilirsin.',
+      inputSchema: {
+        group: z.string().optional().describe('İsteğe bağlı grup filtresi (ör. "dev")'),
+      },
     },
-    async () => {
-      const rows = vault.list();
+    async (args) => {
+      const rows = vault.list(args.group);
       return { content: [{ type: 'text' as const, text: JSON.stringify({ secrets: rows }, null, 2) }] };
     },
   );
@@ -33,9 +36,9 @@ export async function serveMcp(vault: Vault, broker: Broker, notifier: Notifier,
     'execute_with_secret',
     {
       description:
-        'Bir secret kullanarak bir komut çalıştırır. Secret anahtar olarak env\'e enjekte edilir ve değeri size asla gösterilmez. Bir insanın Telegram üzerinden onayı gerekir; onay gelene kadar bloklar.',
+        'Bir secret kullanarak bir komut çalıştırır. `name` tam secret yoludur (ör. "dev/anthropic"); secret env\'e enjekte edilir ve değeri size asla gösterilmez. Bir insanın Telegram üzerinden onayı gerekir; onay gelene kadar bloklar.',
       inputSchema: {
-        name: z.string().min(1).describe('Kullanılacak secret adı (ör. "anthropic", "neon")'),
+        name: z.string().min(1).describe('Tam secret yolu (ör. "dev/anthropic"); list_secrets ile görünür'),
         command: z.string().min(1).describe('Çalıştırılacak kabuk komutu; secret env değişkeni olarak erişilebilir'),
         reason: z.string().optional().describe('Neden gerekli olduğu (onay mesajında görünür)'),
         cwd: z.string().optional().describe('Çalışma dizini'),

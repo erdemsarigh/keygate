@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { loadConfig } from './config.js';
 import { Vault } from './vault.js';
 
-/** Vault management subcommands (init/add/list/remove). */
+/** Vault management subcommands (init/add/list/remove). Keys are `group/name` paths. */
 
 function usage(): void {
   process.stdout.write(
@@ -11,11 +11,14 @@ function usage(): void {
       '',
       'Kullanım:',
       '  keygate init                      Yeni vault oluşturur',
-      '  keygate add <ad> --env VAR        Secret ekler (değer --stdin veya --value ile)',
-      '  keygate list                      Secretları listeler',
-      '  keygate remove <ad>               Secret siler',
+      '  keygate add <grup/ad> --env VAR   Secret ekler (değer --stdin veya --value ile)',
+      '  keygate list [--group G]          Secretları listeler',
+      '  keygate remove <grup/ad>          Secret siler',
       '  keygate serve                     Web arayüzünü açar (vault yönetimi)',
       '  keygate mcp                       MCP sunucusu olarak çalışır',
+      '',
+      'Grup hiyerarşisi: `dev/anthropic` ve `prod/anthropic` ayrı secretlardır;',
+      'grup adı environment görevi görür (dev/staging/prod gibi).',
       '',
       'Ortam değişkenleri:',
       '  KEYGATE_PASSPHRASE   Master parola (zorunlu)',
@@ -47,8 +50,8 @@ export async function runCommands(args: string[]): Promise<void> {
     }
 
     case 'add': {
-      const [name, ...flags] = rest;
-      if (!name) {
+      const [key, ...flags] = rest;
+      if (!key) {
         usage();
         process.exit(2);
       }
@@ -59,31 +62,32 @@ export async function runCommands(args: string[]): Promise<void> {
         process.stderr.write('Değer için --stdin (önerilen) veya --value kullanın\n');
         process.exit(2);
       }
-      const envVar = opts['env'] ?? name.toUpperCase();
-      vault.add(name, value, { envVar, description: opts['desc'] });
-      process.stdout.write(`Eklendi: ${name} (env: ${envVar})\n`);
+      const envVar = opts['env'] ?? (key.includes('/') ? key.slice(key.lastIndexOf('/') + 1) : key).toUpperCase();
+      vault.add(key, value, { envVar, description: opts['desc'] });
+      process.stdout.write(`Eklendi: ${key} (env: ${envVar})\n`);
       return;
     }
 
     case 'list': {
+      const opts = parseFlags(rest);
       const vault = Vault.open(config.vaultPath, requirePassphrase());
-      const rows = vault.list();
+      const rows = vault.list(opts['group']);
       if (!rows.length) {
-        process.stdout.write('Secret yok.\n');
+        process.stdout.write(opts['group'] ? `'${opts['group']}' grubunda secret yok.\n` : 'Secret yok.\n');
         return;
       }
-      for (const r of rows) process.stdout.write(`${r.name}\t${r.envVar}\t${r.description ?? ''}\n`);
+      for (const r of rows) process.stdout.write(`${r.key}\t${r.envVar}\t${r.description ?? ''}\n`);
       return;
     }
 
     case 'remove': {
-      const [name] = rest;
-      if (!name) {
+      const [key] = rest;
+      if (!key) {
         usage();
         process.exit(2);
       }
       const vault = Vault.open(config.vaultPath, requirePassphrase());
-      process.stdout.write(vault.remove(name) ? `Silindi: ${name}\n` : `Bulunamadı: ${name}\n`);
+      process.stdout.write(vault.remove(key) ? `Silindi: ${key}\n` : `Bulunamadı: ${key}\n`);
       return;
     }
 

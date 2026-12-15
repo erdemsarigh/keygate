@@ -20,21 +20,50 @@ describe('vault', () => {
 
   it('adds and lists secrets without leaking values', () => {
     const vault = Vault.open(file, pass);
-    vault.add('anthropic', 'sk-ant-123', { envVar: 'ANTHROPIC_API_KEY', description: 'LLM' });
+    vault.add('dev/anthropic', 'sk-ant-123', { envVar: 'ANTHROPIC_API_KEY', description: 'LLM' });
+    vault.add('prod/anthropic', 'sk-ant-999', { envVar: 'ANTHROPIC_API_KEY' });
     vault.add('neon', 'neon-secret', { envVar: 'NEON_API_KEY' });
-    expect(vault.list().map((s) => s.name).sort()).toEqual(['anthropic', 'neon']);
+    expect(vault.list().map((s) => s.key).sort()).toEqual(['dev/anthropic', 'neon', 'prod/anthropic']);
 
-    // Raw file content must not contain the plaintext values.
     const raw = readFileSync(file, 'utf8');
     expect(raw).not.toContain('sk-ant-123');
+    expect(raw).not.toContain('sk-ant-999');
     expect(raw).not.toContain('neon-secret');
+  });
+
+  it('keeps distinct groups and derives envVar from the leaf name', () => {
+    const vault = Vault.open(file, pass);
+    vault.add('dev/anthropic', 'a', {});
+    expect(vault.list()[0]).toMatchObject({ key: 'dev/anthropic', group: 'dev', name: 'anthropic', envVar: 'ANTHROPIC' });
+    expect(vault.groups()).toEqual(['dev']);
+  });
+
+  it('filters by group prefix (treats group as an environment)', () => {
+    const vault = Vault.open(file, pass);
+    vault.add('dev/a', '1', {});
+    vault.add('dev/sub/b', '2', {});
+    vault.add('prod/a', '3', {});
+    expect(vault.list('dev').map((s) => s.key).sort()).toEqual(['dev/a', 'dev/sub/b']);
+    expect(vault.list('prod').map((s) => s.key).sort()).toEqual(['prod/a']);
   });
 
   it('round-trips values and throws on a wrong passphrase', () => {
     const vault = Vault.open(file, pass);
-    vault.add('x', 'super-secret', { envVar: 'X' });
-    expect(Vault.open(file, pass).get('x').value).toBe('super-secret');
-    expect(() => Vault.open(file, 'nope').get('x')).toThrow();
+    vault.add('dev/x', 'super-secret', { envVar: 'X' });
+    expect(Vault.open(file, pass).get('dev/x').value).toBe('super-secret');
+    expect(() => Vault.open(file, 'nope').get('dev/x')).toThrow();
+  });
+
+  it('binds ciphertext to the full path (group swap fails)', () => {
+    const vault = Vault.open(file, pass);
+    vault.add('dev/k', 'the-value', { envVar: 'K_KEY' });
+    const raw = JSON.parse(readFileSync(file, 'utf8'));
+    // Rewrite the key as prod/k with the same ciphertext/AAD-bound blob.
+    raw.secrets['prod/k'] = raw.secrets['dev/k'];
+    delete raw.secrets['dev/k'];
+    const file2 = path.join(dir, 'vault2.json');
+    require('node:fs').writeFileSync(file2, JSON.stringify(raw));
+    expect(() => Vault.open(file2, pass).get('prod/k')).toThrow();
   });
 
   it('getMeta does not decrypt; get does', () => {
@@ -45,10 +74,17 @@ describe('vault', () => {
 
   it('removes secrets', () => {
     const vault = Vault.open(file, pass);
-    vault.add('a', '1', { envVar: 'A' });
-    vault.add('b', '2', { envVar: 'B' });
+    vault.add('a', '1', {});
+    vault.add('dev/b', '2', {});
     expect(vault.remove('a')).toBe(true);
     expect(vault.remove('a')).toBe(false);
-    expect(vault.list().map((s) => s.name)).toEqual(['b']);
+    expect(vault.list().map((s) => s.key)).toEqual(['dev/b']);
+  });
+
+  it('rejects malformed paths', () => {
+    const vault = Vault.open(file, pass);
+    expect(() => vault.add('dev//x', 'v', {})).toThrow();
+    expect(() => vault.add('/dev', 'v', {})).toThrow();
+    expect(() => vault.add('dev/', 'v', {})).toThrow();
   });
 });

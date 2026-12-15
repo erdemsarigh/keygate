@@ -1,6 +1,7 @@
 /**
  * Self-contained web UI served by `keygate serve`. Vanilla HTML/CSS/JS, no build
- * step. Talks to the local JSON API; never displays secret values.
+ * step. Secrets are `group/name` paths; the UI shows the hierarchy and a group
+ * filter. Never displays secret values.
  */
 export const UI_HTML = /* html */ `<!doctype html>
 <html lang="tr">
@@ -19,7 +20,7 @@ export const UI_HTML = /* html */ `<!doctype html>
   body { margin: 0; font: 15px/1.5 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
          background: radial-gradient(1200px 600px at 20% -10%, #12324a 0%, var(--bg) 55%);
          color: var(--text); min-height: 100vh; }
-  .wrap { max-width: 860px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
+  .wrap { max-width: 900px; margin: 0 auto; padding: 2rem 1.25rem 4rem; }
   header.brand { display: flex; align-items: center; gap: .7rem; margin-bottom: 2rem; }
   header.brand .logo { font-size: 1.9rem; }
   header.brand h1 { font-size: 1.4rem; margin: 0; }
@@ -27,9 +28,9 @@ export const UI_HTML = /* html */ `<!doctype html>
   h2 { font-size: 1.05rem; display: flex; align-items: center; gap: .5rem; margin: 1.6rem 0 .8rem; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 1.1rem 1.25rem; }
   .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
-  button { font: inherit; padding: .5rem .95rem; border-radius: 8px; border: 1px solid var(--border);
+  select, button { font: inherit; padding: .5rem .9rem; border-radius: 8px; border: 1px solid var(--border);
            background: var(--surface2); color: var(--text); cursor: pointer; }
-  button:hover { border-color: var(--accent2); }
+  button:hover, select:hover { border-color: var(--accent2); }
   button.primary { background: linear-gradient(135deg, var(--accent2), var(--accent)); border: 0; color: #04151c; font-weight: 600; }
   button.danger { color: var(--danger); border-color: #5b2a2a; background: transparent; }
   button:disabled { opacity: .5; cursor: default; }
@@ -38,10 +39,11 @@ export const UI_HTML = /* html */ `<!doctype html>
   th { color: var(--muted); font-weight: 500; font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; }
   td code, .mono { font-family: ui-monospace, 'Cascadia Code', monospace; font-size: .85rem; }
   .muted { color: var(--muted); }
+  .group-tag { color: var(--muted); font-size: .8rem; }
   .empty { text-align: center; color: var(--muted); padding: 2rem 0; }
   .empty .big { font-size: 2.2rem; display: block; margin-bottom: .5rem; }
   /* add form */
-  form#add { display: grid; grid-template-columns: 1.1fr 1fr; gap: .8rem; margin-top: .9rem; }
+  form#add { display: grid; grid-template-columns: 1fr 1fr; gap: .8rem; margin-top: .9rem; }
   form#add .full { grid-column: 1 / -1; }
   label { display: grid; gap: .3rem; font-size: .85rem; color: var(--muted); }
   input { font: inherit; padding: .55rem .7rem; border-radius: 8px; border: 1px solid var(--border);
@@ -66,10 +68,18 @@ export const UI_HTML = /* html */ `<!doctype html>
   <section>
     <div class="toolbar">
       <h2 style="margin:0">Secretlar</h2>
-      <button class="primary" id="btn-add">+ Yeni secret</button>
+      <div style="display:flex; gap:.6rem; align-items:center">
+        <select id="f-group-filter" title="Grup filtresi">
+          <option value="">Tüm gruplar</option>
+        </select>
+        <button class="primary" id="btn-add">+ Yeni secret</button>
+      </div>
     </div>
 
     <form id="add" class="card" hidden>
+      <label>Grup (opsiyonel — env gibi, ör. <code>dev</code> veya <code>aws/us-east-1</code>)
+        <input id="f-group" placeholder="dev" autocomplete="off" />
+      </label>
       <label class="full">Ad
         <input id="f-name" placeholder="anthropic" autocomplete="off" />
       </label>
@@ -90,10 +100,10 @@ export const UI_HTML = /* html */ `<!doctype html>
 
     <div class="card" style="margin-top:.9rem">
       <table id="tbl">
-        <thead><tr><th>Ad</th><th>Env</th><th>Açıklama</th><th></th></tr></thead>
+        <thead><tr><th>Yol</th><th>Env</th><th>Açıklama</th><th></th></tr></thead>
         <tbody id="tbody"></tbody>
       </table>
-      <div class="empty" id="empty" hidden><span class="big">🗂️</span>Henüz secret yok — ilkini ekleyin.</div>
+      <div class="empty" id="empty" hidden><span class="big">🗂️</span>Bu grupta secret yok.</div>
     </div>
   </section>
 </div>
@@ -111,24 +121,42 @@ async function api(method, path, body) {
   return data;
 }
 
+let currentGroup = '';
+
 async function load() {
-  const { secrets } = await api('GET', '/api/secrets');
+  const q = currentGroup ? ('?group=' + encodeURIComponent(currentGroup)) : '';
+  const { secrets, groups } = await api('GET', '/api/secrets' + q);
+
+  // Group filter options (distinct groups).
+  const sel = $('f-group-filter');
+  const prev = currentGroup;
+  sel.innerHTML = '<option value="">Tüm gruplar</option>';
+  for (const g of groups) {
+    const o = document.createElement('option');
+    o.value = g; o.textContent = g || '(kök)';
+    sel.appendChild(o);
+  }
+  sel.value = prev;
+
   const tbody = $('tbody'), empty = $('empty');
   tbody.innerHTML = '';
   empty.hidden = secrets.length > 0;
   for (const s of secrets) {
     const tr = document.createElement('tr');
+    const nameCell = s.group
+      ? '<span class="group-tag">' + esc(s.group) + '/</span><code>' + esc(s.name) + '</code>'
+      : '<code>' + esc(s.name) + '</code>';
     tr.innerHTML =
-      '<td><code>' + esc(s.name) + '</code></td>' +
+      '<td>' + nameCell + '</td>' +
       '<td><code>' + esc(s.envVar) + '</code></td>' +
       '<td class="desc" title="' + esc(s.description || '') + '">' + esc(s.description || '') + '</td>' +
-      '<td style="text-align:right"><button class="danger" data-name="' + esc(s.name) + '">Sil</button></td>';
+      '<td style="text-align:right"><button class="danger" data-key="' + esc(s.key) + '">Sil</button></td>';
     tbody.appendChild(tr);
   }
   tbody.querySelectorAll('button.danger').forEach((b) =>
     b.addEventListener('click', async () => {
-      if (!confirm('"' + b.dataset.name + '" silinsin mi?')) return;
-      try { await api('DELETE', '/api/secrets/' + encodeURIComponent(b.dataset.name)); toast('Silindi'); load(); }
+      if (!confirm('"' + b.dataset.key + '" silinsin mi?')) return;
+      try { await api('DELETE', '/api/secrets?key=' + encodeURIComponent(b.dataset.key)); toast('Silindi'); load(); }
       catch (e) { toast(e.message, true); }
     }));
 }
@@ -143,27 +171,31 @@ function toggleForm(show) {
 
 $('btn-add').addEventListener('click', () => toggleForm(true));
 $('btn-cancel').addEventListener('click', () => { $('add').reset(); toggleForm(false); });
+$('f-group-filter').addEventListener('change', (e) => { currentGroup = e.target.value; load(); });
 
 $('add').addEventListener('submit', async (e) => {
   e.preventDefault();
+  const group = $('f-group').value.trim().replace(/^\/+|\/+$/g, '');
+  const name = $('f-name').value.trim();
+  const key = group ? (group + '/' + name) : name;
   const body = {
-    name: $('f-name').value.trim(),
+    key,
     envVar: $('f-env').value.trim(),
     value: $('f-value').value,
     description: $('f-desc').value.trim() || undefined,
   };
-  if (!body.name || !body.envVar || !body.value) { toast('Ad, env değişkeni ve değer zorunlu', true); return; }
+  if (!name || !body.value) { toast('Ad ve değer zorunlu', true); return; }
   try {
     await api('POST', '/api/secrets', body);
-    toast('Eklendi: ' + body.name);
+    toast('Eklendi: ' + key);
     $('add').reset();
     toggleForm(false);
+    currentGroup = '';
     load();
   } catch (err) { toast(err.message, true); }
 });
 
 load();
-setInterval(load, 5000); // gentle refresh
 </script>
 </body>
 </html>`;
